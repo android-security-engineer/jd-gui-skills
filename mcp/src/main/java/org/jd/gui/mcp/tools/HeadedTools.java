@@ -102,11 +102,16 @@ public class HeadedTools {
                 String entry = HeadlessTools.str(args.get("entry"));
                 String uri = s.openClass(file, entry);
                 if (uri == null) {
-                    Map<String, Object> res = HeadlessTools.textResult("Entry not found: " + entry);
+                    Map<String, Object> res = HeadlessTools.textResult("Entry not found: " + entry
+                            + ". Use gui_list_classes to get exact entry paths (e.g. com/example/Foo.class).");
                     res.put("isError", true);
                     return res;
                 }
-                return screenshotResult(s, "Opened class " + entry);
+                // Confirm the tab really opened, so the agent doesn't have to guess from the screenshot.
+                int tabs = s.getTabCount();
+                String note = "Opened " + entry + " (uri=" + uri + ", tabs now=" + tabs + "). "
+                        + "Use gui_get_current_source to read its source.";
+                return screenshotResult(s, note);
             }
         });
 
