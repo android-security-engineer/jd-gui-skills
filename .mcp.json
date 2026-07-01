@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "jdgui": {
+      "type": "stdio",
+      "command": "java",
+      "args": [
+        "-jar",
+        "${CLAUDE_PLUGIN_ROOT}/lib/jd-gui-mcp-1.6.6.jar",
+        "--mode",
+        "headless"
+      ],
+      "env": {}
+    }
+  }
+}

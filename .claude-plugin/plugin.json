@@ -1,0 +1,24 @@
+{
+  "name": "jd-gui-decompiler",
+  "version": "1.6.6",
+  "description": "反编译 Java/Android 字节码：列出 jar/apk 内的类、反编译单个类为 Java 源码、跨反编译源码行级检索、批量导出 .java。捆绑无头 JD-GUI MCP server，装了即用；支持 jar/war/ear/zip/目录/class 与 Android .apk/.dex（内置 dex2jar）。",
+  "author": {
+    "name": "android-security-engineer",
+    "url": "https://github.com/android-security-engineer"
+  },
+  "homepage": "https://github.com/android-security-engineer/jd-gui-skills",
+  "repository": "https://github.com/android-security-engineer/jd-gui-skills",
+  "license": "GPL-3.0",
+  "keywords": [
+    "jd-gui",
+    "decompile",
+    "java",
+    "android",
+    "apk",
+    "dex",
+    "reverse-engineering",
+    "mcp"
+  ],
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills"
+}

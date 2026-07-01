@@ -1,0 +1,23 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-marketplace.json",
+  "name": "jd-gui-marketplace",
+  "version": "1.6.6",
+  "description": "JD-GUI 反编译器插件市场：面向 AI Agent 的 Java/Android 字节码反编译与源码检索。",
+  "owner": {
+    "name": "android-security-engineer",
+    "url": "https://github.com/android-security-engineer"
+  },
+  "plugins": [
+    {
+      "name": "jd-gui-decompiler",
+      "version": "1.6.6",
+      "description": "反编译 Java/Android 字节码查看源码：列类、反编译单类、跨源码行级检索、批量导出 .java；捆绑无头 MCP server，支持 jar/war/ear/dir/class 与 Android .apk/.dex（内置 dex2jar）。",
+      "source": "./",
+      "category": "development-tools",
+      "keywords": ["jd-gui", "decompile", "java", "android", "apk", "dex", "mcp"],
+      "homepage": "https://github.com/android-security-engineer/jd-gui-skills",
+      "repository": "https://github.com/android-security-engineer/jd-gui-skills",
+      "license": "GPL-3.0"
+    }
+  ]
+}
