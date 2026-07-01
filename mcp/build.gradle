@@ -1,0 +1,60 @@
+apply plugin: 'java'
+apply plugin: 'application'
+
+dependencies {
+    compile project(':app')
+    compile project(':services')
+    compile project(':api')
+
+    // Vendored dex2jar stack (com.googlecode.d2j) so headless mode can open Android
+    // .apk/.dex: DEX bytecode is translated to JVM .class, then fed to JD-Core.
+    // dex-translator needs ASM 9 (tree/commons); we vendor asm 9.8 and evict the
+    // transitive asm 7.1 below so a single ASM version is on the classpath.
+    compile files(
+        'libs/dex-reader-api-2.4.24.jar',
+        'libs/dex-reader-2.4.24.jar',
+        'libs/dex-ir-2.4.24.jar',
+        'libs/dex-translator-2.4.24.jar',
+        'libs/asm-9.8.jar',
+        'libs/asm-tree-9.8.jar',
+        'libs/asm-commons-9.8.jar'
+    )
+}
+
+// Evict the transitive ASM 7.1 (pulled in by :services) so it does not collide with
+// the vendored ASM 9.8 in the fat jar. Services only uses core ASM (Opcodes.ASM7),
+// which ASM 9.8 supports with full backward compatibility.
+configurations.all {
+    exclude group: 'org.ow2.asm', module: 'asm'
+}
+
+version = parent.version
+
+// Main class of the MCP server
+mainClassName = 'org.jd.gui.mcp.McpServer'
+
+// Build a self-contained fat jar so it can be launched as
+//   java -jar jd-gui-mcp-<version>.jar --mode headless|headed
+jar {
+    archiveBaseName = 'jd-gui-mcp'
+
+    // Aggregate classes & resources from app/services/api (mirrors the root jar task)
+    from project(':app').sourceSets.main.output
+    from project(':services').sourceSets.main.output
+    from project(':api').sourceSets.main.output
+
+    // Runtime dependencies (jd-core, asm, rsyntaxtextarea, antlr-runtime ...)
+    from {
+        configurations.runtime.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+
+    // Merge SPI service descriptors so ServiceLoader can discover providers
+    duplicatesStrategy DuplicatesStrategy.EXCLUDE
+
+    manifest {
+        attributes 'Main-Class': 'org.jd.gui.mcp.McpServer',
+                'JD-GUI-Version': project.version
+    }
+
+    exclude 'META-INF/maven/**', 'META-INF/licenses/**', 'META-INF/INDEX.LIST'
+}
