@@ -42,6 +42,8 @@ java -jar mcp/build/libs/jd-gui-mcp-1.6.6.jar --mode headless
 > **Android APK/DEX 支持**：JD-GUI/JD-Core 本身只认 JVM 字节码（jar/war/ear/dir/class）。无头模式内置 **dex2jar**（`com.googlecode.d2j`，随 fat jar 打包），打开 `.apk`/`.dex` 时先把 Dalvik 字节码翻译成临时 `.class` jar（多 dex 感知），再交给 JD-Core，对所有工具**完全透明**——直接传 apk 路径即可 `inspect`/`list_classes`/`decompile_file`/`search_in_sources`/`save_all_sources`。转换结果按文件指纹缓存，重复调用不重复翻译。
 >
 > **错误呈现**：工具级失败（文件不存在、entry 路径错误、query 为空等）返回 `isError:true` 的文本内容（而非 JSON-RPC 协议错误），AI 可读到具体提示并纠正调用，例如 `Entry not found: '...'. Use list_classes to get exact entry paths`。
+>
+> **单 `.class` 与目录**：无头模式直接以目录或单个 `.class` 作为容器（绕开 GUI 耦合的 FileLoader）。单 `.class` 会按字节码里声明的 package 自动回溯到包根目录打开，entry 路径与 jar 内一致（如 `com/example/Foo.class`）。
 
 ## 有头模式（headed）
 

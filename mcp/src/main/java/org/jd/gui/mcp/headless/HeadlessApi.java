@@ -93,20 +93,50 @@ public class HeadlessApi implements API {
         if (file == null || !file.exists()) {
             return null;
         }
-        FileLoader loader = getFileLoader(file);
-        if (loader == null || !loader.accept(this, file)) {
-            return null;
-        }
 
-        // For zip-based containers, open the jar/zip file system and use its root as rootPath;
-        // for plain files/dirs, use the file system path directly.
+        // Directories and single .class files go through GenericContainerFactory
+        // directly. The FileLoader chain for these (ClassFileLoaderProvider /
+        // AbstractTypeFileLoaderProvider) builds a Swing mainPanel and opens a
+        // page via UriOpenable — that path is GUI-only and unreachable headless.
+        // GenericContainer over a directory recurses to .class entries, and over
+        // a single .class yields a one-entry container; both then work with the
+        // normal decompile / search / save flow.
+        //
+        // A single .class file cannot itself be a GenericContainer root:
+        // GenericContainer treats file entries as zip-like and tries
+        // FileSystems.newFileSystem on the .class, which throws
+        // ProviderNotFoundException. So open the .class's *parent directory*
+        // instead — the .class becomes one entry in it, and tools address it by
+        // its path just like any class inside a jar.
+        boolean isSingleClass = file.isFile() && file.getName().toLowerCase().endsWith(".class");
+        File containerFile;
+        if (isSingleClass) {
+            // A single .class must be opened from its package root, not its
+            // immediate parent dir: GenericContainer keys entry paths relative
+            // to the container root, so the entry for com/example/Foo.class only
+            // resolves when the root is the directory above the top package
+            // (e.g. .../classes, under which com/example/Foo.class lives).
+            containerFile = packageRootFor(file);
+            if (containerFile == null) {
+                // Could not determine a package root (e.g. default package);
+                // fall back to the immediate parent so the class is still reachable.
+                containerFile = file.getParentFile();
+            }
+            if (containerFile == null) {
+                return null;
+            }
+        } else {
+            containerFile = file;
+        }
+        boolean isDir = containerFile.isDirectory();
+
         Path rootPath;
-        String name = file.getName().toLowerCase();
+        String name = containerFile.getName().toLowerCase();
         boolean zipLike = name.endsWith(".jar") || name.endsWith(".zip") || name.endsWith(".war")
                 || name.endsWith(".ear") || name.endsWith(".apk") || name.endsWith(".aar") || name.endsWith(".kar");
-        if (zipLike && file.isFile()) {
+        if (zipLike && containerFile.isFile()) {
             try {
-                URI fileUri = file.toURI();
+                URI fileUri = containerFile.toURI();
                 URI uri = new URI("jar:" + fileUri.getScheme(), fileUri.getHost(), fileUri.getPath() + "!/", null);
                 FileSystem fs;
                 try {
@@ -116,10 +146,31 @@ public class HeadlessApi implements API {
                 }
                 rootPath = fs.getRootDirectories().iterator().next();
             } catch (Exception e) {
-                throw new RuntimeException("Cannot open zip-like container " + file + ": " + e, e);
+                throw new RuntimeException("Cannot open zip-like container " + containerFile + ": " + e, e);
             }
         } else {
-            rootPath = Paths.get(file.toURI());
+            rootPath = Paths.get(containerFile.toURI());
+        }
+
+        if (isDir || isSingleClass) {
+            ContainerFactory factory = getContainerFactory(rootPath);
+            if (factory == null) {
+                return null;
+            }
+            ParentEntry parentEntry = new ParentEntry(containerFile);
+            Container container = factory.make(this, parentEntry, rootPath);
+            if (container != null) {
+                parentEntry.setChildren(container.getRoot().getChildren());
+                // Keyed by the originally requested file so callers (decompile/search
+                // re-opening the same path) hit the cache even for single-class inputs.
+                containers.put(file.toURI().toString(), container);
+            }
+            return container;
+        }
+
+        FileLoader loader = getFileLoader(file);
+        if (loader == null || !loader.accept(this, file)) {
+            return null;
         }
 
         ContainerFactory factory = getContainerFactory(rootPath);
@@ -133,6 +184,37 @@ public class HeadlessApi implements API {
             containers.put(file.toURI().toString(), container);
         }
         return container;
+    }
+
+    /**
+     * Find the package-root directory for a single .class file: walk up from the
+     * file's parent while the relative path matches the class's internal name
+     * (package/internal-name with '/' separators). Returns null for the default
+     * package or if the on-disk layout doesn't match the declared package.
+     */
+    protected static File packageRootFor(File classFile) {
+        try (java.io.BufferedInputStream bis = new java.io.BufferedInputStream(new java.io.FileInputStream(classFile))) {
+            org.objectweb.asm.ClassReader cr = new org.objectweb.asm.ClassReader(bis);
+            String internal = cr.getClassName(); // e.g. "org/jd/gui/api/model/Container"
+            String[] segs = internal.split("/"); // [org, jd, gui, api, model, Container]
+            // The file name (minus ".class") must match the last segment (the class name).
+            String leaf = classFile.getName();
+            if (!leaf.endsWith(".class") || !leaf.substring(0, leaf.length() - 6).equals(segs[segs.length - 1])) {
+                return null;
+            }
+            // Walk up the parent directories matching the package segments (all but last),
+            // from the deepest toward the top.
+            File cur = classFile.getParentFile();
+            for (int i = segs.length - 2; i >= 0; i--) {
+                if (cur == null || !cur.getName().equals(segs[i])) {
+                    return null; // layout doesn't match package
+                }
+                cur = cur.getParentFile();
+            }
+            return cur; // the directory above the top package segment
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**

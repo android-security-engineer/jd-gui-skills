@@ -7,7 +7,7 @@ description: 反编译 Java/Android 字节码查看源码。列出 jar/apk 内�
 
 把 JD-GUI 反编译器封装为 MCP server，让 AI 直接反编译 JVM/Android 字节码。本插件已捆绑**无头 MCP server** 并自动注册，安装后四个工具即可直接调用。
 
-支持容器：`jar` / `war` / `ear` / `zip` / 目录 / 单个 `.class`，以及 Android **`.apk` / `.dex`**（内置 dex2jar 自动转换）。
+支持容器：`jar` / `war` / `ear` / `zip` / 目录 / 单个 `.class`，以及 Android **`.apk` / `.dex`**（内置 dex2jar 自动转换）。单 `.class` 会按其声明的 package 自动定位包根目录打开。
 
 ## 安装
 
