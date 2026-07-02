@@ -31,14 +31,15 @@ java -jar mcp/build/libs/jd-gui-mcp-1.6.6.jar --mode headless
 
 | tool | 参数 | 说明 |
 |------|------|------|
+| `inspect` | `file` | 轻量概览：容器类型、类数、顶层包。比 list_classes 快得多，用于摸底决定下一步。 |
 | `list_classes` | `file` | 列出容器（jar/apk/war/ear/dir/class）内所有 entry。返回 `classes`（干净的 `.class` 路径列表，可直接作为 `decompile_file` 的 `entry`）+ `entries`（结构化 `{path,dir,size}`）+ `class_count`/`entry_count`。路径无前导空格，可原样回传。 |
-| `decompile_file` | `file`,`entry?` | 反编译单个 `.class` 为 Java 源码并返回（直接驱动 JD-Core）。省略 `entry` 时反编译首个顶层类。 |
-| `search_in_sources` | `file`,`query`,`case_sensitive?`,`max_results?` | 反编译全部类后按子串 grep，返回**行级命中** `matches[{path,line,text}]` + 命中文件列表 `files`。默认大小写不敏感；`max_results` 默认 200，超出置 `truncated=true`（文件数仍全量统计）。 |
+| `decompile_file` | `file`,`entry?` | 反编译单个 `.class` 为 Java 源码并返回（直接驱动 JD-Core）。省略 `entry` 时反编译首个顶层类。`entry` 也可来自 `search_in_sources` 命中的 `path`。 |
+| `search_in_sources` | `file`,`query`,`case_sensitive?`,`entry_filter?`,`max_results?` | 反编译全部类后按子串 grep，返回**行级命中** `matches[{path,line,text}]` + 命中文件列表 `files`。默认大小写不敏感；`entry_filter` 限定包/类前缀，大 jar 只扫相关部分；`max_results` 默认 200，超出置 `truncated=true`（文件数仍全量统计）。 |
 | `save_all_sources` | `file`,`output_dir` | 把整个容器的源码导出到目录（等价于 GUI 的 "Save All Sources"），返回写入文件列表。 |
 
 无头路径直接走 `ContainerFactoryService` / `SourceSaverService` / JD-Core，绕开所有 Swing/View 代码，因此无需任何图形环境。
 
-> **Android APK/DEX 支持**：JD-GUI/JD-Core 本身只认 JVM 字节码（jar/war/ear/dir/class）。无头模式内置 **dex2jar**（`com.googlecode.d2j`，随 fat jar 打包），打开 `.apk`/`.dex` 时先把 Dalvik 字节码翻译成临时 `.class` jar（多 dex 感知），再交给 JD-Core，对四个工具**完全透明**——直接传 apk 路径即可 `list_classes`/`decompile_file`/`search_in_sources`/`save_all_sources`。转换结果按文件指纹缓存，重复调用不重复翻译。
+> **Android APK/DEX 支持**：JD-GUI/JD-Core 本身只认 JVM 字节码（jar/war/ear/dir/class）。无头模式内置 **dex2jar**（`com.googlecode.d2j`，随 fat jar 打包），打开 `.apk`/`.dex` 时先把 Dalvik 字节码翻译成临时 `.class` jar（多 dex 感知），再交给 JD-Core，对所有工具**完全透明**——直接传 apk 路径即可 `inspect`/`list_classes`/`decompile_file`/`search_in_sources`/`save_all_sources`。转换结果按文件指纹缓存，重复调用不重复翻译。
 >
 > **错误呈现**：工具级失败（文件不存在、entry 路径错误、query 为空等）返回 `isError:true` 的文本内容（而非 JSON-RPC 协议错误），AI 可读到具体提示并纠正调用，例如 `Entry not found: '...'. Use list_classes to get exact entry paths`。
 

@@ -4,7 +4,12 @@
 
 ---
 
-## 四工具参数与返回
+## 五工具参数与返回
+
+### inspect
+- 参数：`file`
+- 返回 JSON：`container_type`、`class_count`、`file_count`、`total_uncompressed_bytes`、`top_level_packages`（按 4 层深度聚合的顶层包，如 `org/apache/kafka/clients`）、`note`（下一步提示）。
+- 用途：摸底。打开未知容器时先 inspect（秒回，不全量反编译），看类型/类数/包结构再决定用 list_classes 还是 search。
 
 ### list_classes
 - 参数：`file`（jar/war/ear/zip/目录/class/apk/dex）
@@ -16,8 +21,10 @@
 - 返回：源码文本本身（每行带 `/* NN */` 行号前缀）。
 
 ### search_in_sources
-- 参数：`file`、`query`、`case_sensitive?`(默认false)、`max_results?`(默认200)
-- 返回 JSON：`matches[{path,line,text}]`、`files`（命中文件列表）、`file_hit_count`、`match_count`、`truncated`、`case_sensitive`、`query`。
+- 参数：`file`、`query`、`case_sensitive?`(默认false)、`entry_filter?`、`max_results?`(默认200)
+- 返回 JSON：`matches[{path,line,text}]`、`files`（命中文件列表）、`file_hit_count`、`match_count`、`truncated`、`case_sensitive`、`entry_filter`、`scanned_class_count`、`query`。
+- `entry_filter`：路径前缀过滤，限定只反编译扫描匹配前缀的类。如 `org/apache/kafka/clients/producer/`（一个包）或 `com/example/Foo.class`（单个类）。大 jar 用它可把扫描类数从数千降到几十，大幅提速且降噪。空=全量。
+- `scanned_class_count`：实际被反编译扫描的类数（用 entry_filter 后应远小于总类数），便于 AI 判断成本。
 - `truncated=true` 表示实际命中超过 `max_results`（只返回了前 N 条），但 `file_hit_count`/`files` 仍是全量统计。
 - 返回的 `text` 已剥掉 `/* NN */` 行号前缀；匹配时也忽略该前缀。
 

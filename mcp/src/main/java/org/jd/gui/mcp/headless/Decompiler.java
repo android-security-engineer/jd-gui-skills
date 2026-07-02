@@ -174,19 +174,36 @@ public class Decompiler {
      *                      always fully counted); extra matches set {@code truncated=true}
      */
     public Map<String, Object> searchLines(String filePath, String query, boolean caseSensitive, int maxResults) {
+        return searchLines(filePath, query, caseSensitive, maxResults, null);
+    }
+
+    /**
+     * Grep-like search across the decompiled sources of every class in a container,
+     * optionally restricted to entries whose path starts with {@code entryFilter}.
+     *
+     * <p>{@code entryFilter} lets an agent narrow a search to a package or a single
+     * class (e.g. {@code "org/apache/kafka/"} or {@code "com/example/Foo.class"})
+     * instead of decompiling every class in a large jar — both faster and less noisy.
+     * A {@code null}/empty filter searches the whole container.</p>
+     */
+    public Map<String, Object> searchLines(String filePath, String query, boolean caseSensitive, int maxResults, String entryFilter) {
         if (query == null || query.isEmpty()) {
             throw new IllegalArgumentException("query must not be empty");
         }
         Container c = open(filePath);
         String needle = caseSensitive ? query : query.toLowerCase();
+        String filter = (entryFilter == null || entryFilter.isEmpty()) ? null : entryFilter;
 
         List<Map<String, Object>> matches = new ArrayList<>();
         java.util.LinkedHashSet<String> files = new java.util.LinkedHashSet<>();
         int totalMatches = 0;
+        int scannedClasses = 0;
 
         for (Container.Entry e : api.collectEntries(c.getRoot())) {
             String p = e.getPath();
             if (e.isDirectory() || !p.endsWith(".class")) continue;
+            if (filter != null && !p.startsWith(filter)) continue;
+            scannedClasses++;
             String src = decompile(e, api.getPreferences());
             if (src == null) continue;
             String[] lines = src.split("\n", -1);
@@ -210,11 +227,73 @@ public class Decompiler {
         Map<String, Object> res = new java.util.LinkedHashMap<>();
         res.put("query", query);
         res.put("case_sensitive", caseSensitive);
+        res.put("entry_filter", filter == null ? "" : filter);
+        res.put("scanned_class_count", scannedClasses);
         res.put("file_hit_count", files.size());
         res.put("match_count", totalMatches);
         res.put("truncated", totalMatches > matches.size());
         res.put("matches", matches);
         res.put("files", new ArrayList<>(files));
+        return res;
+    }
+
+    /**
+     * Lightweight overview of a container: its type, class count, and the set of
+     * top-level packages — enough for an agent to decide which tool to call next
+     * without fetching the full (potentially huge) entry list.
+     */
+    public Map<String, Object> inspect(String filePath) {
+        Container c = open(filePath);
+        List<Map<String, Object>> entries = listEntriesStructured(filePath);
+
+        int classCount = 0;
+        int fileCount = 0;
+        long totalSize = 0;
+        java.util.LinkedHashSet<String> packages = new java.util.LinkedHashSet<>();
+        for (Map<String, Object> e : entries) {
+            Object dir = e.get("dir");
+            Object path = e.get("path");
+            Object size = e.get("size");
+            if (!(path instanceof String)) continue;
+            String p = (String) path;
+            if (Boolean.FALSE.equals(dir)) {
+                fileCount++;
+                if (size instanceof Number) totalSize += ((Number) size).longValue();
+                if (p.endsWith(".class")) {
+                    classCount++;
+                    // Group by a meaningful package depth: take class path segments up to the
+                    // one holding a '$' or the final class name, capped at 4 levels so deep
+                    // hierarchies still collapse to a readable overview.
+                    int depth = 0;
+                    int cut = -1;
+                    for (int i = 0; i < p.length() && depth < 4; i++) {
+                        if (p.charAt(i) == '/') {
+                            depth++;
+                            cut = i;
+                        }
+                    }
+                    if (depth >= 2) {
+                        packages.add(p.substring(0, cut));
+                    } else if (cut > 0) {
+                        packages.add(p.substring(0, cut));
+                    } else {
+                        packages.add("(default)");
+                    }
+                }
+            }
+        }
+
+        Map<String, Object> res = new java.util.LinkedHashMap<>();
+        res.put("file", filePath);
+        res.put("container_type", c.getType());
+        res.put("entry_count", entries.size());
+        res.put("class_count", classCount);
+        res.put("file_count", fileCount);
+        res.put("total_uncompressed_bytes", totalSize);
+        res.put("top_level_packages", new ArrayList<>(packages));
+        res.put("note", classCount == 0
+                ? "No .class entries found; container may not hold JVM bytecode."
+                : ("Use list_classes to enumerate all " + classCount + " class paths."));
         return res;
     }
 

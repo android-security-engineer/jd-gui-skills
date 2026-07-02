@@ -27,16 +27,19 @@ description: 反编译 Java/Android 字节码查看源码。列出 jar/apk 内�
 
 ## 无头模式（主线）
 
-四个工具：
+五个工具：
 
 | 工具 | 参数 | 一句话 |
 |------|------|--------|
+| `inspect` | `file` | 轻量概览：容器类型、类数、顶层包（决定下一步用哪个工具，比 list_classes 快得多） |
 | `list_classes` | `file` | 列出容器内全部类（返回 `classes`，可直接当 `entry`） |
-| `decompile_file` | `file`, `entry?` | 反编译单个类为 Java 源码 |
-| `search_in_sources` | `file`, `query`, `case_sensitive?`, `max_results?` | 跨全部类行级检索（返回行号+文本） |
+| `decompile_file` | `file`, `entry?` | 反编译单个类为 Java 源码（entry 也可来自 search 命中的 `path`） |
+| `search_in_sources` | `file`, `query`, `case_sensitive?`, `entry_filter?`, `max_results?` | 跨类行级检索；`entry_filter` 限定包/类前缀，大 jar 只扫相关部分 |
 | `save_all_sources` | `file`, `output_dir` | 批量导出 .java 到目录 |
 
-工作流：`list_classes` → `decompile_file`（或 `search_in_sources` / `save_all_sources`）。`entry` 必须来自 `list_classes` 的 `classes`。
+工作流：`inspect`（摸底）→ `list_classes` 或 `search_in_sources`（定位）→ `decompile_file`（读源码）。`entry` 来自 `list_classes` 的 `classes` 或 search 命中的 `path`，原样回传。
+
+> 批量导出**若干**类（非全量）：对每个类调 `decompile_file` 拿文本后自行写盘；要全量用 `save_all_sources`。
 
 APK/DEX 直接当 `file` 传，无需额外步骤。工具级错误返回 `isError:true` 文本（非协议错误），AI 可读提示纠正。
 

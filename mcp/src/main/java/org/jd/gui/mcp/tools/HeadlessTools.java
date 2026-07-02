@@ -62,7 +62,8 @@ public class HeadlessTools {
             @Override public String name() { return "decompile_file"; }
             @Override public String description() {
                 return "Decompile a .class entry (or the first top-level class if entry is omitted) " +
-                       "from a container and return the reconstructed Java source code as text.";
+                       "from a container and return the reconstructed Java source code as text. " +
+                       "The 'entry' value comes straight from list_classes' 'classes' or a search_in_sources match's 'path' — pass it verbatim.";
             }
             @Override public String inputSchema() {
                 return "{\"type\":\"object\",\"properties\":{" +
@@ -75,6 +76,24 @@ public class HeadlessTools {
                 Object entry = args.get("entry");
                 String src = decompiler.decompileEntry(file, entry == null ? null : entry.toString());
                 return textResult(src);
+            }
+        });
+
+        tools.add(new Tool() {
+            @Override public String name() { return "inspect"; }
+            @Override public String description() {
+                return "Quick overview of a container: its type, class count, file count, and top-level packages. " +
+                       "Cheaper than list_classes for deciding what to do next with an unknown jar/apk. " +
+                       "Returns container_type, class_count, top_level_packages, and a hint on which tool to call next.";
+            }
+            @Override public String inputSchema() {
+                return "{\"type\":\"object\",\"properties\":{" +
+                       "\"file\":{\"type\":\"string\",\"description\":\"Path to the container file (jar/apk/war/ear/dir/class)\"}" +
+                       "},\"required\":[\"file\"]}";
+            }
+            @Override public Object execute(Map<String, Object> args) throws Exception {
+                String file = str(args.get("file"));
+                return decompiler.inspect(file);
             }
         });
 
@@ -108,13 +127,16 @@ public class HeadlessTools {
             @Override public String description() {
                 return "Grep across the decompiled sources of every class in a container. Returns per-line " +
                        "matches ({path,line,text}) plus the list of files that matched. Case-insensitive by " +
-                       "default. Use this to locate where a string/method/field is used.";
+                       "default. Use this to locate where a string/method/field is used. " +
+                       "Optionally narrow to one package/class with entry_filter (e.g. 'org/apache/kafka/') " +
+                       "to skip decompiling the whole jar — faster and less noisy on large containers.";
             }
             @Override public String inputSchema() {
                 return "{\"type\":\"object\",\"properties\":{" +
                        "\"file\":{\"type\":\"string\",\"description\":\"Path to the container file\"}," +
                        "\"query\":{\"type\":\"string\",\"description\":\"Substring to search for in decompiled sources\"}," +
                        "\"case_sensitive\":{\"type\":\"boolean\",\"description\":\"Match case-sensitively (default false)\"}," +
+                       "\"entry_filter\":{\"type\":\"string\",\"description\":\"Optional path prefix to restrict the search, e.g. 'com/example/' (a package) or 'com/example/Foo.class' (a single class). Empty = whole container.\"}," +
                        "\"max_results\":{\"type\":\"integer\",\"description\":\"Cap on returned match records (default 200); files are always fully counted\"}" +
                        "},\"required\":[\"file\",\"query\"]}";
             }
@@ -123,7 +145,9 @@ public class HeadlessTools {
                 String query = str(args.get("query"));
                 boolean caseSensitive = Boolean.TRUE.equals(args.get("case_sensitive"));
                 int maxResults = intArg(args.get("max_results"), 200);
-                return decompiler.searchLines(file, query, caseSensitive, maxResults);
+                Object filter = args.get("entry_filter");
+                String entryFilter = (filter == null) ? null : filter.toString();
+                return decompiler.searchLines(file, query, caseSensitive, maxResults, entryFilter);
             }
         });
 
