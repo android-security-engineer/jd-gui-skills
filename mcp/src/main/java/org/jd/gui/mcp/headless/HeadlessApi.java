@@ -60,6 +60,15 @@ public class HeadlessApi implements API {
     /** uri-string -> opened Container, kept for repeated lookups. */
     protected final Map<String, Container> containers = new ConcurrentHashMap<>();
 
+    /**
+     * Guards the zip-open critical section in {@link #openFile(File)}.
+     * {@code FileSystems.newFileSystem} is not thread-safe and a cache miss plus
+     * container construction must be atomic to avoid two threads racing on the
+     * same URI (which would leak a FileSystem or throw). Cache hits return before
+     * acquiring this lock.
+     */
+    protected final Object openFileLock = new Object();
+
     public HeadlessApi() {
         this.configuration = new Configuration();
         this.preferences = defaultPreferences();
@@ -92,6 +101,18 @@ public class HeadlessApi implements API {
     public Container openFile(File file) {
         if (file == null || !file.exists()) {
             return null;
+        }
+
+        // Server-mode context reuse: a long-lived MCP process may open the same
+        // file many times across consecutive list_classes / decompile_file /
+        // search_in_sources calls. Return the cached Container instead of
+        // re-running FileSystems.newFileSystem + ContainerFactory.make every time.
+        // The cache key is the originally requested file's URI (consistent with
+        // the put() calls below for both single-class and normal paths).
+        String cacheKey = file.toURI().toString();
+        Container cached = containers.get(cacheKey);
+        if (cached != null) {
+            return cached;
         }
 
         // Directories and single .class files go through GenericContainerFactory
@@ -135,18 +156,30 @@ public class HeadlessApi implements API {
         boolean zipLike = name.endsWith(".jar") || name.endsWith(".zip") || name.endsWith(".war")
                 || name.endsWith(".ear") || name.endsWith(".apk") || name.endsWith(".aar") || name.endsWith(".kar");
         if (zipLike && containerFile.isFile()) {
-            try {
-                URI fileUri = containerFile.toURI();
-                URI uri = new URI("jar:" + fileUri.getScheme(), fileUri.getHost(), fileUri.getPath() + "!/", null);
-                FileSystem fs;
-                try {
-                    fs = FileSystems.getFileSystem(uri);
-                } catch (FileSystemNotFoundException e) {
-                    fs = FileSystems.newFileSystem(uri, Collections.emptyMap());
+            // newFileSystem is not thread-safe; once a HeadlessApi is shared
+            // (e.g. headed tools, or a server handling back-to-back calls),
+            // two threads can race on the same URI. Serialize the open. The
+            // cache-hit check above already let concurrent repeat opens through.
+            synchronized (openFileLock) {
+                // Re-check the cache inside the lock: another thread may have
+                // opened the same file while we waited.
+                cached = containers.get(cacheKey);
+                if (cached != null) {
+                    return cached;
                 }
-                rootPath = fs.getRootDirectories().iterator().next();
-            } catch (Exception e) {
-                throw new RuntimeException("Cannot open zip-like container " + containerFile + ": " + e, e);
+                try {
+                    URI fileUri = containerFile.toURI();
+                    URI uri = new URI("jar:" + fileUri.getScheme(), fileUri.getHost(), fileUri.getPath() + "!/", null);
+                    FileSystem fs;
+                    try {
+                        fs = FileSystems.getFileSystem(uri);
+                    } catch (FileSystemNotFoundException e) {
+                        fs = FileSystems.newFileSystem(uri, Collections.emptyMap());
+                    }
+                    rootPath = fs.getRootDirectories().iterator().next();
+                } catch (Exception e) {
+                    throw new RuntimeException("Cannot open zip-like container " + containerFile + ": " + e, e);
+                }
             }
         } else {
             rootPath = Paths.get(containerFile.toURI());
@@ -214,6 +247,66 @@ public class HeadlessApi implements API {
             return cur; // the directory above the top package segment
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /**
+     * Close and forget the container opened from {@code file}, releasing the
+     * underlying zip {@link FileSystem} if one was created. Safe to call on a
+     * file that was never opened (no-op). Returns true if a container was
+     * actually removed.
+     *
+     * <p>Use in a long-lived server to drop a large jar from memory once the
+     * agent is done with it, instead of letting it accumulate across many opens.</p>
+     */
+    public boolean closeContainer(File file) {
+        if (file == null) return false;
+        String key = file.toURI().toString();
+        Container removed = containers.remove(key);
+        if (removed == null) return false;
+        closeContainerFileSystem(removed);
+        return true;
+    }
+
+    /**
+     * Close every opened container. Intended for explicit session reset in a
+     * long-lived server. Returns the number of containers that were dropped.
+     */
+    public int closeAllContainers() {
+        int n = 0;
+        // Snapshot the keys to avoid CME while removing during iteration.
+        for (String key : new ArrayList<>(containers.keySet())) {
+            Container c = containers.remove(key);
+            if (c == null) continue;
+            n++;
+            closeContainerFileSystem(c);
+        }
+        return n;
+    }
+
+    /** Number of containers currently held in the cache (for diagnostics / resource awareness). */
+    public int openContainerCount() {
+        return containers.size();
+    }
+
+    /** Best-effort close of the zip FileSystem backing a container root, if any. */
+    protected void closeContainerFileSystem(Container c) {
+        try {
+            URI rootUri = c.getRoot().getUri();
+            if (rootUri == null) return;
+            FileSystem fs = null;
+            try {
+                fs = FileSystems.getFileSystem(rootUri);
+            } catch (FileSystemNotFoundException | IllegalArgumentException e) {
+                // not a zip filesystem (e.g. a directory container) — nothing to close
+            }
+            if (fs != null) {
+                fs.close();
+            }
+        } catch (Exception e) {
+            // Closing is best-effort; the container is already removed from the
+            // cache so it won't be reused. Log to stderr without breaking the call.
+            System.err.println("[jd-gui-mcp] closeContainer: " + e);
         }
     }
 
