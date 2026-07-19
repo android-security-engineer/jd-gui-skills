@@ -52,13 +52,17 @@ public class McpServer {
     }
 
     protected void registerTools() {
+        // A single shared headless data layer backs both modes: in headless mode
+        // it is the only data path; in headed mode the gui_list_classes /
+        // gui_save_all_sources tools reuse it so the container cache persists
+        // across calls (server-mode context reuse).
+        Decompiler decompiler = new Decompiler(new HeadlessApi());
         if ("headed".equals(mode)) {
             // Lazy: the session is started on first tool use.
-            for (Tool t : HeadedTools.create(this::ensureHeadedSession)) {
+            for (Tool t : HeadedTools.create(this::ensureHeadedSession, decompiler)) {
                 tools.put(t.name(), t);
             }
         } else {
-            Decompiler decompiler = new Decompiler(new HeadlessApi());
             for (Tool t : HeadlessTools.create(decompiler)) {
                 tools.put(t.name(), t);
             }

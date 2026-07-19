@@ -9,7 +9,6 @@ package org.jd.gui.mcp.tools;
 
 import org.jd.gui.mcp.headed.HeadedSession;
 import org.jd.gui.mcp.headless.Decompiler;
-import org.jd.gui.mcp.headless.HeadlessApi;
 
 import java.util.ArrayList;
 import java.util.Base64;
@@ -29,7 +28,15 @@ import java.util.function.Supplier;
  */
 public class HeadedTools {
 
-    public static List<Tool> create(Supplier<HeadedSession> sessionSupplier) {
+    /**
+     * @param sessionSupplier  lazily provides the shared headed session.
+     * @param sharedDecompiler a single headless Decompiler shared across the
+     *                         data-layer tools (gui_list_classes /
+     *                         gui_save_all_sources), so their container cache
+     *                         persists across calls instead of being thrown
+     *                         away on every invocation.
+     */
+    public static List<Tool> create(Supplier<HeadedSession> sessionSupplier, Decompiler sharedDecompiler) {
         List<Tool> tools = new ArrayList<>();
 
         tools.add(new Tool() {
@@ -130,9 +137,9 @@ public class HeadedTools {
             @Override public Object execute(Map<String, Object> args) throws Exception {
                 String file = HeadlessTools.str(args.get("file"));
                 String out = HeadlessTools.str(args.get("output_dir"));
-                // Reuse the headless data layer for the actual export.
-                Decompiler d = new Decompiler(new HeadlessApi());
-                List<String> written = d.saveAllSources(file, out);
+                // Reuse the shared headless data layer: container cache survives
+                // across calls (instead of a throwaway HeadlessApi per invocation).
+                List<String> written = sharedDecompiler.saveAllSources(file, out);
                 Map<String, Object> res = new LinkedHashMap<>();
                 res.put("file", file);
                 res.put("output_dir", out);
@@ -155,8 +162,7 @@ public class HeadedTools {
             }
             @Override public Object execute(Map<String, Object> args) throws Exception {
                 String file = HeadlessTools.str(args.get("file"));
-                Decompiler d = new Decompiler(new HeadlessApi());
-                List<String> classes = d.listClasses(file);
+                List<String> classes = sharedDecompiler.listClasses(file);
                 Map<String, Object> res = new LinkedHashMap<>();
                 res.put("file", file);
                 res.put("class_count", classes.size());
