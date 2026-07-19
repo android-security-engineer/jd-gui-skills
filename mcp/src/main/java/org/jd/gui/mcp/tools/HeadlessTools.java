@@ -151,6 +151,48 @@ public class HeadlessTools {
             }
         });
 
+        tools.add(new Tool() {
+            @Override public String name() { return "close_container"; }
+            @Override public String description() {
+                return "Close a container previously opened by list_classes/decompile_file/search_in_sources/save_all_sources, " +
+                       "releasing its cached entry tree and (for zip-like containers) the underlying zip file handle. " +
+                       "Use in a long-lived server to drop a large jar from memory once you are done with it, instead of " +
+                       "letting it accumulate as you open many different files. Safe to call on a file that was never opened. " +
+                       "Returns whether a container was actually removed.";
+            }
+            @Override public String inputSchema() {
+                return "{\"type\":\"object\",\"properties\":{" +
+                       "\"file\":{\"type\":\"string\",\"description\":\"Path to the container file to close (the same value passed to list_classes etc.)\"}" +
+                       "},\"required\":[\"file\"]}";
+            }
+            @Override public Object execute(Map<String, Object> args) throws Exception {
+                String file = str(args.get("file"));
+                boolean removed = decompiler.api().closeContainer(new java.io.File(file));
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("file", file);
+                res.put("closed", removed);
+                res.put("open_container_count", decompiler.api().openContainerCount());
+                return res;
+            }
+        });
+
+        tools.add(new Tool() {
+            @Override public String name() { return "close_all_containers"; }
+            @Override public String description() {
+                return "Close every container currently cached in this server process (explicit session reset). " +
+                       "Returns how many containers were dropped. Use when switching to unrelated targets in a long-lived " +
+                       "server to free memory and file handles.";
+            }
+            @Override public String inputSchema() { return "{\"type\":\"object\",\"properties\":{}}"; }
+            @Override public Object execute(Map<String, Object> args) throws Exception {
+                int dropped = decompiler.api().closeAllContainers();
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("closed_count", dropped);
+                res.put("open_container_count", decompiler.api().openContainerCount());
+                return res;
+            }
+        });
+
         return tools;
     }
 

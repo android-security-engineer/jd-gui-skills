@@ -39,6 +39,19 @@ java -jar mcp/build/libs/jd-gui-mcp-1.6.6.jar --mode headless
 
 无头路径直接走 `ContainerFactoryService` / `SourceSaverService` / JD-Core，绕开所有 Swing/View 代码，因此无需任何图形环境。
 
+### Server 模式与资源管理
+
+`McpServer` 是**长驻 stdio 进程**：`while(readLine)` 主循环不退出，`HeadlessApi.containers`（`ConcurrentHashMap`）按 URI 缓存已打开的容器，连续的 `list_classes` → `decompile_file` → `search_in_sources` 对同一文件**命中缓存**，不重复 `FileSystems.newFileSystem` 与容器构造。这是逆向分析中"打开一次、连续操作维持上下文"的关键——MCP 客户端（如 Claude Code）只需启动一次 server 进程，后续所有 tool 调用共享该进程状态。有头模式的 `gui_list_classes` / `gui_save_all_sources` 也复用同一 `Decompiler`，缓存跨调用持续生效。
+
+无头模式**不构建内存索引**：它绕开了 GUI 的 `MainController.addPanel` → `ContentIndexable.index()` 索引链路（`getCollectionOfFutureIndexes()` 返回空），内存占用只是单个 `Container` 的 entry 树（按需读取，非全量加载字节码）。因此即使处理大 jar，无头模式也比 GUI 轻得多。
+
+长驻进程下若连续打开多个大 jar，缓存会累积。提供两个显式资源管理工具：
+
+| tool | 参数 | 说明 |
+|------|------|------|
+| `close_container` | `file` | 关闭指定文件对应的缓存容器，释放 zip 文件系统句柄；对未打开文件安全（no-op）。返回 `closed` 与当前 `open_container_count`。 |
+| `close_all_containers` | — | 关闭进程内全部缓存容器（显式 session reset），返回 `closed_count` 与 `open_container_count`。切换到无关目标前调用以释放内存。 |
+
 > **Android APK/DEX 支持**：JD-GUI/JD-Core 本身只认 JVM 字节码（jar/war/ear/dir/class）。无头模式内置 **dex2jar**（`com.googlecode.d2j`，随 fat jar 打包），打开 `.apk`/`.dex` 时先把 Dalvik 字节码翻译成临时 `.class` jar（多 dex 感知），再交给 JD-Core，对所有工具**完全透明**——直接传 apk 路径即可 `inspect`/`list_classes`/`decompile_file`/`search_in_sources`/`save_all_sources`。转换结果按文件指纹缓存，重复调用不重复翻译。
 >
 > **错误呈现**：工具级失败（文件不存在、entry 路径错误、query 为空等）返回 `isError:true` 的文本内容（而非 JSON-RPC 协议错误），AI 可读到具体提示并纠正调用，例如 `Entry not found: '...'. Use list_classes to get exact entry paths`。
